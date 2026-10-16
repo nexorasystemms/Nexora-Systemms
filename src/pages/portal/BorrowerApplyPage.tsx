@@ -4,6 +4,11 @@ import { tmuPortal } from "../../lib/tenants";
 import { submitBorrowerApplication } from "../../lib/supabase/stubs";
 import { getLoanProduct, LOAN_PRODUCTS, type LoanProduct, type LoanProductId } from "../../lib/loan-products";
 import type { FormFields } from "../../lib/nexora";
+import { createClient } from "../../lib/supabase/client";
+import {
+  clearDraft, clearRemembered, loadDraft, loadRemembered, payDateShortcuts, saveDraft, saveRemembered,
+  type ApplyFields, type Draft,
+} from "../../lib/apply-memory";
 import DocumentAutofill from "./DocumentAutofill";
 
 export default function BorrowerApplyPage() {
@@ -65,6 +70,158 @@ export default function BorrowerApplyPage() {
     const fromQuery = getLoanProduct(searchParams.get("product"));
     if (fromQuery) selectProduct(fromQuery);
   }, [searchParams]);
+
+  // ── Saved details and drafts ──────────────────────────────────────────────────────────────
+  const [userId, setUserId] = useState<string | null>(null);
+  const [loaded, setLoaded] = useState(false);
+  const [draftOffer, setDraftOffer] = useState<Draft | null>(null);
+  const [prefillSource, setPrefillSource] = useState<"device" | "last" | null>(null);
+
+  // Every value that is saved in a draft. The account number and consents are deliberately left out.
+  function collectFields(): ApplyFields {
+    return {
+      amount, termMonths, nextPayDate, purposeCategory, purposeText, referralSource,
+      employerName, employerAddress, occupation, monthlyNetSalary, employmentStartDate,
+      employerPhone, employerContact, employerEmail,
+      grossSalary, otherIncome, spouseNet, totalExpenditure,
+      hasPriorCredit, priorLender, priorInstalment, priorOutstanding, priorRepayDate,
+      bankName, accountName, bankBranch,
+      tenderReference, businessName, securityDescription,
+    };
+  }
+
+  function applyFields(f: ApplyFields) {
+    const text: Record<string, (v: string) => void> = {
+      nextPayDate: setNextPayDate, purposeCategory: setPurposeCategory, purposeText: setPurposeText,
+      referralSource: setReferralSource, employerName: setEmployerName, employerAddress: setEmployerAddress,
+      occupation: setOccupation, employmentStartDate: setEmploymentStartDate, employerPhone: setEmployerPhone,
+      employerContact: setEmployerContact, employerEmail: setEmployerEmail,
+      priorLender: setPriorLender, priorInstalment: setPriorInstalment, priorOutstanding: setPriorOutstanding,
+      priorRepayDate: setPriorRepayDate, bankName: setBankName, accountName: setAccountName,
+      bankBranch: setBankBranch, tenderReference: setTenderReference, businessName: setBusinessName,
+      securityDescription: setSecurityDescription,
+    };
+    const numbers: Record<string, (v: number) => void> = {
+      amount: setAmount, termMonths: setTermMonths, monthlyNetSalary: setMonthlyNetSalary,
+      grossSalary: setGrossSalary, otherIncome: setOtherIncome, spouseNet: setSpouseNet, totalExpenditure: setTotalExpenditure,
+    };
+    for (const [key, value] of Object.entries(f)) {
+      if (typeof value === "string" && text[key]) text[key](value);
+      else if (typeof value === "number" && numbers[key]) numbers[key](value);
+    }
+    if (f.hasPriorCredit === "no" || f.hasPriorCredit === "had" || f.hasPriorCredit === "have") setHasPriorCredit(f.hasPriorCredit);
+  }
+
+  // Employment and income from the borrower's earlier applications, for when nothing is saved on this device.
+  async function detailsFromEarlierApplication(applicantId: string): Promise<ApplyFields | null> {
+    const supabase = createClient() as any;
+    const { data: apps } = await supabase.from("applications").select("id").eq("applicant_id", applicantId).order("created_at", { ascending: false }).limit(5);
+    const ids: string[] = (apps ?? []).map((a: { id: string }) => a.id);
+    if (!ids.length) return null;
+    const [{ data: jobs }, { data: lines }] = await Promise.all([
+      supabase.from("employment").select("*").in("application_id", ids),
+      supabase.from("income_expenditure").select("application_id, line_code, amount").in("application_id", ids),
+    ]);
+    // Use the most recent application that actually has details.
+    const newest = ids.find((id) => (jobs ?? []).some((j: any) => j.application_id === id) || (lines ?? []).some((l: any) => l.application_id === id));
+    if (!newest) return null;
+    const job = (jobs ?? []).find((j: any) => j.application_id === newest);
+    const money = (code: string) => Number((lines ?? []).find((l: any) => l.application_id === newest && l.line_code === code)?.amount ?? 0);
+    const out: ApplyFields = {};
+    if (job) {
+      if (job.employer_name) out.employerName = job.employer_name;
+      if (job.employer_address) out.employerAddress = job.employer_address;
+      if (job.occupation) out.occupation = job.occupation;
+      if (Number(job.monthly_net_salary) > 0) out.monthlyNetSalary = Number(job.monthly_net_salary);
+      if (job.employment_start_date) out.employmentStartDate = job.employment_start_date;
+      if (job.employer_phone) out.employerPhone = job.employer_phone;
+      if (job.employer_contact) out.employerContact = job.employer_contact;
+      if (job.employer_email) out.employerEmail = job.employer_email;
+    }
+    if (money("gross_basic_salary") > 0) out.grossSalary = money("gross_basic_salary");
+    if (money("other_income") > 0) out.otherIncome = money("other_income");
+    if (money("spouse_net") > 0) out.spouseNet = money("spouse_net");
+    if (money("total_expenditure") > 0) out.totalExpenditure = money("total_expenditure");
+    return Object.keys(out).length ? out : null;
+  }
+
+  useEffect(() => {
+    let cancelled = false;
+    async function loadSaved() {
+      try {
+        const supabase = createClient() as any;
+        const { data: { user } } = await supabase.auth.getUser();
+        if (!user || cancelled) return;
+        setUserId(user.id);
+
+        const { data: profile } = await supabase.from("users").select("applicant_id").eq("id", user.id).maybeSingle();
+        const { data: applicant } = profile?.applicant_id
+          ? await supabase.from("applicants").select("full_name").eq("id", profile.applicant_id).maybeSingle()
+          : { data: null };
+
+        setDraftOffer(loadDraft(user.id));
+
+        const remembered = loadRemembered(user.id);
+        let fields: ApplyFields | null = remembered?.fields ?? null;
+        let source: "device" | "last" | null = fields ? "device" : null;
+        if (!fields && profile?.applicant_id) {
+          fields = await detailsFromEarlierApplication(profile.applicant_id);
+          source = fields ? "last" : null;
+        }
+        if (cancelled) return;
+        if (fields) {
+          applyFields(fields);
+          setPrefillSource(source);
+        }
+        // The account is usually in the borrower's own name.
+        if (applicant?.full_name && !fields?.accountName) setAccountName(applicant.full_name);
+      } catch (e) {
+        console.error("Loading saved apply details:", e);
+      } finally {
+        if (!cancelled) setLoaded(true);
+      }
+    }
+    loadSaved();
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Save a draft a moment after the borrower stops typing.
+  const snapshot = JSON.stringify(collectFields());
+  useEffect(() => {
+    if (!loaded || !userId || !productId || step < 1 || step > 4) return;
+    const timer = window.setTimeout(() => saveDraft(userId, { productId, step, fields: JSON.parse(snapshot) }), 600);
+    return () => window.clearTimeout(timer);
+  }, [snapshot, step, productId, userId, loaded]);
+
+  function resumeDraft() {
+    if (!draftOffer) return;
+    const resumed = getLoanProduct(draftOffer.productId);
+    if (!resumed) { setDraftOffer(null); return; }
+    applyFields(draftOffer.fields);
+    setProductId(resumed.id);
+    setConsentBureau(resumed.requiresCreditCheckConsent);
+    setEligible(true);
+    // Files cannot be saved, so a resumed application restarts at the documents step at the latest.
+    setStep(Math.min(draftOffer.step, 3));
+    setDraftOffer(null);
+    setPrefillSource(null);
+  }
+
+  function discardDraft() {
+    if (userId) clearDraft(userId);
+    setDraftOffer(null);
+  }
+
+  function startBlank() {
+    if (userId) clearRemembered(userId);
+    applyFields({
+      employerName: "", employerAddress: "", occupation: "", employmentStartDate: "", employerPhone: "",
+      employerContact: "", employerEmail: "", bankName: "", bankBranch: "",
+      monthlyNetSalary: 8500, grossSalary: 0, otherIncome: 0, spouseNet: 0, totalExpenditure: 0,
+    });
+    setPrefillSource(null);
+  }
 
   function selectProduct(next: LoanProduct) {
     setProductId(next.id);
@@ -234,6 +391,11 @@ export default function BorrowerApplyPage() {
         setError(result.error || "Failed to submit application.");
         return;
       }
+      // Remember the lasting details for next time, and drop the finished draft.
+      if (userId) {
+        saveRemembered(userId, collectFields());
+        clearDraft(userId);
+      }
       navigate(tmuPortal.home);
     });
   }
@@ -252,6 +414,30 @@ export default function BorrowerApplyPage() {
         <p className="text-sm text-slate-500 mb-6">
           Choose the TMU facility that matches your situation. Documents and checks differ for each type.
         </p>
+
+        {draftOffer && step === 0 && getLoanProduct(draftOffer.productId) && (
+          <div className="mb-6 p-4 rounded-xl border border-primary/30 bg-primary/5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <p className="text-sm font-bold text-slate-900">You have an unfinished application</p>
+              <p className="text-xs text-slate-600 mt-0.5">
+                {getLoanProduct(draftOffer.productId)?.title}, saved {new Date(draftOffer.savedAt).toLocaleString()}. Your answers are kept; you will need to choose your documents again.
+              </p>
+            </div>
+            <div className="flex gap-2 shrink-0">
+              <button type="button" onClick={resumeDraft} className="px-4 py-2 rounded-lg bg-primary text-on-primary text-xs font-semibold">Continue</button>
+              <button type="button" onClick={discardDraft} className="px-4 py-2 rounded-lg border border-slate-300 text-xs font-semibold text-slate-700">Start over</button>
+            </div>
+          </div>
+        )}
+
+        {prefillSource && step > 0 && (
+          <div className="mb-6 p-3.5 rounded-xl border border-secondary/30 bg-secondary-container/20 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <p className="text-xs text-slate-700">
+              We filled in your employer, income and bank name from your {prefillSource === "device" ? "last application" : "earlier application"} to save you typing. Please check they are still right. Your account number is never saved, so enter it again or upload your bank confirmation letter.
+            </p>
+            <button type="button" onClick={startBlank} className="text-xs font-semibold text-secondary hover:underline shrink-0">Start blank</button>
+          </div>
+        )}
 
         {step === 0 && (
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -365,6 +551,19 @@ export default function BorrowerApplyPage() {
                             {product.productType === "once_off" ? "First repayment date *" : "Next pay date *"}
                           </label>
                           <input type="date" required value={nextPayDate} onChange={(e) => setNextPayDate(e.target.value)} className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs focus:outline-none focus:ring-2 focus:ring-primary" />
+                          <div className="flex flex-wrap items-center gap-2 mt-2">
+                            <span className="text-[11px] text-slate-400">Quick pick:</span>
+                            {payDateShortcuts().map((s) => (
+                              <button
+                                key={s.label}
+                                type="button"
+                                onClick={() => setNextPayDate(s.value)}
+                                className={`px-2.5 py-1 rounded-full border text-[11px] font-semibold transition ${nextPayDate === s.value ? "border-primary bg-primary text-on-primary" : "border-slate-300 text-slate-600 hover:border-primary"}`}
+                              >
+                                {s.label}
+                              </button>
+                            ))}
+                          </div>
                         </div>
                       )}
 

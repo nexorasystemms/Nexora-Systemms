@@ -47,12 +47,20 @@ export default function DashboardPage() {
         if (!userData || userData.role === "borrower") { navigate("/login"); return; }
         setStaff(userData);
 
-        const { data: appsData } = await supabase
+        const { data: appsData, error: appsError } = await supabase
           .from("applications")
-          .select("id, reference_number, amount_requested, term_months, product_type, next_pay_date, status, created_at, updated_at, applicants(full_name, id_type), users(full_name)")
+          .select("id, reference_number, amount_requested, term_months, product_type, next_pay_date, status, created_at, updated_at, created_by, applicants(full_name, id_type)")
           .order("updated_at", { ascending: false })
           .limit(100);
-        setApplications(appsData || []);
+        if (appsError) console.error("Dashboard applications query failed:", appsError.message, appsError.details, appsError.hint);
+        let apps: any[] = appsData || [];
+        const creatorIds = [...new Set(apps.map((a) => a.created_by).filter(Boolean))];
+        if (creatorIds.length) {
+          const { data: creators } = await supabase.from("users").select("id, full_name").in("id", creatorIds);
+          const byId = new Map((creators || []).map((u: any) => [u.id, u]));
+          apps = apps.map((a) => ({ ...a, users: byId.get(a.created_by) ?? null }));
+        }
+        setApplications(apps);
 
         if (appsData?.length) {
           const appIds = appsData.map((a) => a.id);
@@ -175,7 +183,7 @@ export default function DashboardPage() {
               (assessment?.rules_failed as RuleResult[] | null) ?? null,
             );
             const applicant  = app.applicants as unknown as { full_name: string } | null;
-            const surplus    = assessment ? Number(assessment.computed_s) : null;
+            const surplus    = assessment?.computed_s != null ? Number(assessment.computed_s) : null;
             return (
               <div key={app.id} className="p-4 space-y-2">
                 <div className="flex items-start justify-between gap-2">
@@ -200,7 +208,7 @@ export default function DashboardPage() {
                       </span>
                     </span>
                   )}
-                  {assessment && (
+                  {assessment?.computed_dsr != null && (
                     <span>DSR: <span className="font-medium text-on-surface">{(Number(assessment.computed_dsr) * 100).toFixed(1)}%</span></span>
                   )}
                 </div>
@@ -242,7 +250,7 @@ export default function DashboardPage() {
                 );
                 const applicant  = app.applicants as unknown as { full_name: string } | null;
                 const createdBy  = app.users     as unknown as { full_name: string } | null;
-                const surplus    = assessment ? Number(assessment.computed_s) : null;
+                const surplus    = assessment?.computed_s != null ? Number(assessment.computed_s) : null;
                 return (
                   <tr key={app.id} className="hover:bg-surface-container-low transition-colors h-12">
                     <td className="px-4 py-2">
@@ -264,7 +272,7 @@ export default function DashboardPage() {
                       }
                     </td>
                     <td className="px-4 py-2 text-center font-mono text-[12px] hidden lg:table-cell">
-                      {assessment ? `${(Number(assessment.computed_dsr) * 100).toFixed(1)}%` : "—"}
+                      {assessment?.computed_dsr != null ? `${(Number(assessment.computed_dsr) * 100).toFixed(1)}%` : "—"}
                     </td>
                     <td className="px-4 py-2">
                       <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-semibold whitespace-nowrap ${rules.tone}`}>

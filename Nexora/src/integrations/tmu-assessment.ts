@@ -135,6 +135,7 @@ export async function assessTmuApplication(applicationId: string, caller: Caller
   snapshot.extractedNetSalary = await evidencedNetSalary(application.tenant_id, documents);
 
   const input = buildEngineInput(snapshot);
+  const incomeAssessed = input.incomeAssessed !== false;
   const result = evaluateApplication(input);
   const v = result.calculatedValues;
 
@@ -143,15 +144,16 @@ export async function assessTmuApplication(applicationId: string, caller: Caller
     application_id: applicationId,
     engine_version: `${ENGINE_VERSION}@${result.rulesetVersion}`,
     policy_params_snapshot: getLoanParameters(),
-    computed_a: round2(input.incomeA),
-    computed_b: round2(input.incomeB),
-    computed_c: round2(input.incomeC),
-    computed_d: round2(v.totalIncome ?? 0),
-    computed_e: round2(input.monthlyExpenditure),
-    computed_s: round2(v.disposableIncome ?? 0),
-    computed_o: round2(v.existingLoanObligations ?? 0),
+    // Null (not 0) when income was not assessed, so the admin page can say so.
+    computed_a: incomeAssessed ? round2(input.incomeA) : null,
+    computed_b: incomeAssessed ? round2(input.incomeB) : null,
+    computed_c: incomeAssessed ? round2(input.incomeC) : null,
+    computed_d: incomeAssessed ? round2(v.totalIncome ?? 0) : null,
+    computed_e: incomeAssessed ? round2(input.monthlyExpenditure) : null,
+    computed_s: incomeAssessed ? round2(v.disposableIncome ?? 0) : null,
+    computed_o: incomeAssessed ? round2(v.existingLoanObligations ?? 0) : null,
     computed_i: round2(v.proposedInstalment ?? 0),
-    computed_dsr: Number.isFinite(v.debtServiceRatio) ? Math.round((v.debtServiceRatio ?? 0) * 1e4) / 1e4 : null,
+    computed_dsr: incomeAssessed && Number.isFinite(v.debtServiceRatio) ? Math.round((v.debtServiceRatio ?? 0) * 1e4) / 1e4 : null,
     rules_passed: ruleSummary(result, "PASS"),
     rules_failed: ruleSummary(result, "FAIL"),
     rules_flagged: ruleSummary(result, "FLAG"),
@@ -161,6 +163,13 @@ export async function assessTmuApplication(applicationId: string, caller: Caller
 
   let statusChangedTo: string | null = null;
   if (ASSESSABLE_STATUSES.includes(application.status)) {
+    // The database only allows submitted -> under_review -> assessed, so step through review first.
+    if (application.status === "submitted") {
+      await updateRows("applications", `id=eq.${applicationId}`, {
+        status: "under_review",
+        updated_at: new Date().toISOString(),
+      });
+    }
     await updateRows("applications", `id=eq.${applicationId}`, {
       status: "assessed",
       updated_at: new Date().toISOString(),

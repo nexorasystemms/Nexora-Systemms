@@ -45,7 +45,13 @@ export interface TmuSnapshot {
   extractedNetSalary?: number | null;
 }
 
-const FINISHED_STATUSES = ["settled", "declined", "withdrawn"];
+// Loans whose funds are already released do not block a new application (a borrower may apply
+// again once funds are out). Arrears, pending and approved applications still count as live.
+const FINISHED_STATUSES = ["settled", "declined", "withdrawn", "disbursed", "performing"];
+
+// These products collect no income (see requiresEmployment in src/lib/loan-products.ts),
+// so affordability rules cannot be judged and are skipped.
+const NO_INCOME_PRODUCTS = ["personal_no_payslip", "tender_purchase_order"];
 
 const num = (v: unknown): number => {
   const n = Number(v);
@@ -103,6 +109,8 @@ export function buildEngineInput(s: TmuSnapshot): LoanApplicationInput {
     outstandingAmount: 0,
     defaultCharges: 0,
     daysPastDue: 0,
+
+    incomeAssessed: !NO_INCOME_PRODUCTS.includes(s.application.loan_product ?? ""),
 
     incomeA: declaredNet,
     incomeB: marriedInCop ? lineAmount(s.incomeLines, "spouse_net") : 0,

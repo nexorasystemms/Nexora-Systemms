@@ -7,6 +7,7 @@ import { AssessmentError, assessTmuApplication } from "../integrations/tmu-asses
 import { AiUnavailableError } from "../ai/provider.js";
 import { answerCustomer, MAX_CHARS, MAX_TURNS } from "../chat/assistant.js";
 import { authenticate, supabaseConfigured, type Caller } from "../integrations/supabase.js";
+import { NOTIFY_EVENTS, NotifyError, notifyApplicationEvent } from "../notifications/notify.js";
 
 const router: ReturnType<typeof Router> = Router();
 
@@ -87,6 +88,30 @@ router.post("/loan/assess-application", async (req, res) => {
     }
     console.error("TMU assessment failed:", error);
     res.status(500).json({ error: "Assessment failed" });
+  }
+});
+
+// Sends the loan emails for an event (submitted, decision, agreement sent/signed, funds sent).
+// The recipient and wording come from the database; the caller only names the application and event.
+router.post("/notify", async (req, res) => {
+  const caller = await requireCaller(req, res);
+  if (!caller) return;
+
+  const parsed = z.object({ applicationId: z.string().uuid(), event: z.enum(NOTIFY_EVENTS) }).safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: "applicationId and a valid event are required" });
+    return;
+  }
+
+  try {
+    res.json(await notifyApplicationEvent(parsed.data.applicationId, parsed.data.event, caller));
+  } catch (error) {
+    if (error instanceof NotifyError) {
+      res.status(error.status).json({ error: error.message });
+      return;
+    }
+    console.error("Notification failed:", error);
+    res.status(500).json({ error: "Notification failed" });
   }
 });
 

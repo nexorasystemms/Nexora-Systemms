@@ -1,5 +1,5 @@
 import { createClient } from './client'
-import { requestAssessment } from '../nexora'
+import { notifyEvent, requestAssessment } from '../nexora'
 
 function supabase() {
   // RPCs and columns used here are not all present in generated Database types.
@@ -479,6 +479,7 @@ export async function recordStaffDecision(input: {
   })
   if (error) return { success: false, error: error.message }
   if (data?.success === false) return { success: false, error: data.error || 'Could not record decision' }
+  void notifyEvent(input.applicationId, 'decision')
   return { success: true, data }
 }
 
@@ -505,9 +506,25 @@ export async function submitBorrowerApplication(formData: FormData): Promise<Api
     formData.get('security_description') ? `Security: ${formData.get('security_description')}` : '',
   ].filter(Boolean)
 
+  // A borrower may apply again once funds have been released on their earlier loans. Any other
+  // live application (pending, approved, in arrears) still blocks a new one (rule R-15). The reason
+  // below is recorded as an override so the audit trail shows why a second application was allowed.
+  const { data: existingApps } = await supabase()
+    .from('applications')
+    .select('id, status')
+    .eq('applicant_id', profile.applicant_id)
+  const liveApps = (existingApps ?? []).filter(
+    (a: { status: string }) => !['settled', 'declined', 'withdrawn', 'handed_over'].includes(a.status),
+  )
+  const onlyFundedLoansLive =
+    liveApps.length > 0 && liveApps.every((a: { status: string }) => ['disbursed', 'performing'].includes(a.status))
+
   const created = await createApplication({
     tenant_id: profile.tenant_id,
     applicant_id: profile.applicant_id,
+    duplicate_override_reason: onlyFundedLoansLive
+      ? 'Borrower applying again after funds were released on an earlier loan.'
+      : undefined,
     amount_requested: Number(formData.get('amount_requested')),
     term_months: Number(formData.get('term_months')),
     product_type: productType,
@@ -639,5 +656,6 @@ export async function submitBorrowerApplication(formData: FormData): Promise<Api
   await updateApplicationStatus(applicationId, 'submitted', user.id)
   // Hand the application to Nexora's rules engine; never blocks or fails the submission.
   void requestAssessment(applicationId)
+  void notifyEvent(applicationId, 'submitted')
   return { success: true, data: { applicationId } }
 }

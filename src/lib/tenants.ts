@@ -15,6 +15,7 @@ export const tmuPortal = {
   register: `${TMU_PORTAL}/register`,
   apply: `${TMU_PORTAL}/apply`,
   account: `${TMU_PORTAL}/account`,
+  history: `${TMU_PORTAL}/history`,
 } as const;
 
 export const tmuContact = {

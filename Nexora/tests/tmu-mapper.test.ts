@@ -76,8 +76,13 @@ describe("buildEngineInput", () => {
   });
 
   it("flags a concurrent application but not the application itself", () => {
-    const other = snapshot({ otherApplications: [{ id: "app-1", status: "submitted" }, { id: "app-0", status: "performing" }] });
+    const other = snapshot({ otherApplications: [{ id: "app-1", status: "submitted" }, { id: "app-0", status: "in_arrears" }] });
     expect(buildEngineInput(other).hasLiveApplicationOrUnsettledLoan).toBe(true);
+    const pending = snapshot({ otherApplications: [{ id: "app-1", status: "submitted" }, { id: "app-0", status: "submitted" }] });
+    expect(buildEngineInput(pending).hasLiveApplicationOrUnsettledLoan).toBe(true);
+    // Funds already released: the borrower may apply again.
+    const funded = snapshot({ otherApplications: [{ id: "app-1", status: "submitted" }, { id: "app-0", status: "performing" }, { id: "app-2", status: "disbursed" }] });
+    expect(buildEngineInput(funded).hasLiveApplicationOrUnsettledLoan).toBe(false);
     const settled = snapshot({ otherApplications: [{ id: "app-1", status: "submitted" }, { id: "app-0", status: "settled" }] });
     expect(buildEngineInput(settled).hasLiveApplicationOrUnsettledLoan).toBe(false);
   });
@@ -90,8 +95,35 @@ describe("buildEngineInput", () => {
   });
 
   it("flags income variance when the payslip disagrees with the declared salary", () => {
-    const input = buildEngineInput(snapshot({ extractedNetSalary: 8000 }));
+    const input = buildEngineInput(
+      snapshot({
+        extractedNetSalary: 8000,
+        application: { ...snapshot().application, loan_product: "first_time_credit_check" },
+      }),
+    );
     expect(evaluateApplication(input).controlFlags).toContain("R12");
+  });
+
+  it("skips income rules for products that collect no income", () => {
+    for (const product of ["personal_no_payslip", "tender_purchase_order"]) {
+      const input = buildEngineInput(
+        snapshot({ application: { ...snapshot().application, loan_product: product }, incomeLines: [] , employment: null }),
+      );
+      expect(input.incomeAssessed).toBe(false);
+      const result = evaluateApplication(input);
+      const ids = result.rules.map((r) => r.ruleId);
+      for (const skipped of ["R07", "R08", "R09", "R10", "R12", "R13"]) expect(ids).not.toContain(skipped);
+      expect(result.rules.find((r) => r.ruleId === "R11")?.status).toBe("PASS");
+    }
+  });
+
+  it("still runs income rules for the first-time product", () => {
+    const input = buildEngineInput(
+      snapshot({ application: { ...snapshot().application, loan_product: "first_time_credit_check" } }),
+    );
+    expect(input.incomeAssessed).toBe(true);
+    const ids = evaluateApplication(input).rules.map((r) => r.ruleId);
+    for (const needed of ["R07", "R08", "R09", "R10", "R12", "R13"]) expect(ids).toContain(needed);
   });
 });
 

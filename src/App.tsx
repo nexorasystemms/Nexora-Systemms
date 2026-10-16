@@ -22,6 +22,7 @@ import BorrowerLoginPage from './pages/portal/BorrowerLoginPage'
 import BorrowerRegisterPage from './pages/portal/BorrowerRegisterPage'
 import BorrowerApplyPage from './pages/portal/BorrowerApplyPage'
 import BorrowerAccountPage from './pages/portal/BorrowerAccountPage'
+import BorrowerHistoryPage from './pages/portal/BorrowerHistoryPage'
 import AccountPage from './pages/dashboard/AccountPage'
 import ApplicationDetailPage from './pages/dashboard/ApplicationDetailPage'
 import CashLoanHomePage from './pages/cashloan/CashLoanHomePage'
@@ -42,6 +43,7 @@ function App() {
           <Route path="register" element={<BorrowerRegisterPage />} />
           <Route path="apply" element={<BorrowerApplyPage />} />
           <Route path="account" element={<BorrowerAccountPage />} />
+          <Route path="history" element={<BorrowerHistoryPage />} />
         </Route>
         <Route path="/tmu" element={<Navigate to={TMU_ROOT} replace />} />
         <Route path="/tmu-cashloan" element={<Navigate to={TMU_ROOT} replace />} />

@@ -37,4 +37,14 @@ export const env = {
   requireAuth: process.env.NEXORA_REQUIRE_AUTH !== "false",
 
   maxUploadBytes: 8 * 1024 * 1024,
+
+  // Outgoing email (loan notifications). Without SMTP_USER/SMTP_PASS emails are printed to this
+  // console instead of sent, so the flow can be checked before mail is set up.
+  smtpHost: clean(process.env.SMTP_HOST) ?? "smtp.gmail.com",
+  smtpPort: Number(process.env.SMTP_PORT ?? 465),
+  smtpUser: clean(process.env.SMTP_USER),
+  smtpPass: clean(process.env.SMTP_PASS),
+  mailFrom: clean(process.env.MAIL_FROM),
+  // Where links in emails point (the web app).
+  appUrl: (clean(process.env.APP_URL) ?? "http://localhost:5173").replace(/\/$/, ""),
 };

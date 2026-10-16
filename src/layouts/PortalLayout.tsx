@@ -83,6 +83,9 @@ export default function PortalLayout() {
           <div className="flex items-center gap-3">
             {user ? (
               <>
+                <Link to={tmuPortal.history} className="hidden sm:inline text-sm font-semibold text-primary hover:underline">
+                  Loan history
+                </Link>
                 {/* User info — hidden on xs */}
                 <div className="hidden sm:flex flex-col text-right min-w-0">
                   <span className="text-sm font-semibold text-on-surface truncate max-w-[180px]">{displayName}</span>
@@ -131,6 +134,11 @@ export default function PortalLayout() {
                 <span className="material-symbols-outlined text-[18px] text-primary">dashboard</span>
                 My Dashboard
               </Link>
+              <Link to={tmuPortal.history}
+                className="flex items-center gap-2 px-3 py-2.5 rounded-lg text-sm text-on-surface hover:bg-surface-container transition-colors">
+                <span className="material-symbols-outlined text-[18px] text-primary">history</span>
+                Loan history
+              </Link>
               <Link to={tmuPortal.apply}
                 className="flex items-center gap-2 px-3 py-2.5 rounded-lg text-sm text-on-surface hover:bg-surface-container transition-colors">
                 <span className="material-symbols-outlined text-[18px] text-primary">add_circle</span>
@@ -170,8 +178,18 @@ export default function PortalLayout() {
           <p className="mt-1">{tmuContact.address} · Powered by Nexora Systems</p>
           <div className="mt-3 flex flex-wrap items-center justify-center gap-4 text-[11px]">
             <Link to={TMU_ROOT} className="hover:text-on-surface transition-colors">TMU Home</Link>
-            <Link to={tmuPortal.login} className="hover:text-on-surface transition-colors">Sign In</Link>
-            <Link to={tmuPortal.register} className="hover:text-on-surface transition-colors">Register</Link>
+            {user ? (
+              <>
+                <Link to={tmuPortal.home} className="hover:text-on-surface transition-colors">My Dashboard</Link>
+                <Link to={tmuPortal.history} className="hover:text-on-surface transition-colors">Loan history</Link>
+                <SignOutButton className="hover:text-on-surface transition-colors" />
+              </>
+            ) : (
+              <>
+                <Link to={tmuPortal.login} className="hover:text-on-surface transition-colors">Sign In</Link>
+                <Link to={tmuPortal.register} className="hover:text-on-surface transition-colors">Register</Link>
+              </>
+            )}
           </div>
         </div>
       </footer>

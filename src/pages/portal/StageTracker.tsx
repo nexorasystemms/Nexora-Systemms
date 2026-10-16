@@ -54,6 +54,9 @@ export default function StageTracker({
     approvedAmount != null &&
     approvedAmount !== amountRequested;
 
+  // Plain approval (a counter-offer has its own message above).
+  const isApproved = (status === "approved" || status === "approved_with_changes") && !isCounterOffer;
+
   let currentStep = 1;
   switch (status) {
     case "draft":
@@ -89,7 +92,7 @@ export default function StageTracker({
     : isInArrears                  ? "bg-error-container/60 text-on-error-container"
     : isAwaitingDocs || isCounterOffer || status === "agreement_generated"
                                    ? "bg-secondary-container/50 text-on-secondary-container"
-    : (status === "disbursed" || status === "performing" || isSettled)
+    : (status === "disbursed" || status === "performing" || isSettled || isApproved)
                                    ? "bg-tertiary-fixed/30 text-tertiary-container"
     : "bg-surface-container-low text-on-surface";
 
@@ -97,7 +100,7 @@ export default function StageTracker({
     isDeclined ? "error" : isHandedOver ? "gavel" : isInArrears ? "warning"
     : isAwaitingDocs ? "description" : isCounterOffer ? "handshake"
     : status === "agreement_generated" ? "draw"
-    : (status === "disbursed" || status === "performing") ? "check_circle"
+    : (status === "disbursed" || status === "performing" || isApproved) ? "check_circle"
     : isSettled ? "celebration" : "info";
 
   const bannerTitle =
@@ -106,6 +109,7 @@ export default function StageTracker({
     : isInArrears      ? `Your account is ${arrearsDaysPastDue ?? "several"} day(s) past due.`
     : isAwaitingDocs   ? "Additional documentation requested by loan officer."
     : isCounterOffer   ? "We could not approve the full amount requested."
+    : isApproved       ? "Your loan has been approved."
     : status === "agreement_generated" ? "Your loan agreement is ready for digital signature."
     : (status === "disbursed" || status === "performing") ? "Loan active and performing."
     : isSettled        ? "This loan has been fully repaid."
@@ -124,6 +128,10 @@ export default function StageTracker({
       ? "Please see the Documents section below to view which document requires re-upload."
     : isCounterOffer
       ? "Review the approved amount and term below — accepting the agreement means accepting these adjusted terms, not your original request."
+    : isApproved
+      ? status === "approved_with_changes"
+        ? "Your application was approved with adjusted terms. We will prepare your loan agreement for signing next."
+        : "Congratulations. We will prepare your loan agreement for signing next."
     : status === "agreement_generated"
       ? "Review the loan agreement terms below and accept it to proceed to disbursement."
     : (status === "disbursed" || status === "performing")

@@ -75,6 +75,42 @@ export async function requestAssessment(applicationId: string): Promise<void> {
   }
 }
 
+export type NotifyEvent = 'submitted' | 'decision' | 'agreement_sent' | 'agreement_signed' | 'funds_sent'
+
+/**
+ * Fire-and-forget: ask Nexora to send the emails for an event. The recipient and wording are decided
+ * by the service from the database, so this only names the application and what happened.
+ */
+export async function notifyEvent(applicationId: string, event: NotifyEvent): Promise<void> {
+  try {
+    await fetch(`${NEXORA_URL}/api/notify`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', ...(await authHeaders()) },
+      body: JSON.stringify({ applicationId, event }),
+    })
+  } catch {
+    // The action itself already succeeded; a missing email must never undo it.
+  }
+}
+
+/** Staff-triggered re-run of the assessment. Unlike requestAssessment, failures are reported. */
+export async function runAssessment(applicationId: string): Promise<void> {
+  let res: Response
+  try {
+    res = await fetch(`${NEXORA_URL}/api/loan/assess-application`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', ...(await authHeaders()) },
+      body: JSON.stringify({ applicationId }),
+    })
+  } catch {
+    throw new Error('Could not reach the Nexora service. Check that it is running.')
+  }
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}))
+    throw new Error(body.error || 'The assessment could not be run.')
+  }
+}
+
 export interface ChatMessage {
   role: 'user' | 'assistant'
   content: string

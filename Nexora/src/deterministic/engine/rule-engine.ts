@@ -44,61 +44,66 @@ export function evaluateApplication(
     parameters
   );
 
-  // ============================================
-  // R07 - Positive Surplus
-  // ============================================
+  // Products that collect no income skip every income-based rule (R07-R10, R12, R13).
+  const incomeAssessed = input.incomeAssessed !== false;
 
-  results.push(
-    evaluateR07({
-      disposableIncome:
-        affordability.disposableIncome,
-    })
-  );
+  if (incomeAssessed) {
+    // ============================================
+    // R07 - Positive Surplus
+    // ============================================
 
-  // ============================================
-  // R08 - Instalment Coverage
-  // ============================================
+    results.push(
+      evaluateR07({
+        disposableIncome:
+          affordability.disposableIncome,
+      })
+    );
 
-  results.push(
-    evaluateR08({
-      proposedInstalment:
-        affordability.proposedInstalment,
+    // ============================================
+    // R08 - Instalment Coverage
+    // ============================================
 
-      coverageLimit:
-        affordability.coverageLimit,
-    })
-  );
+    results.push(
+      evaluateR08({
+        proposedInstalment:
+          affordability.proposedInstalment,
 
-  // ============================================
-  // R09 - Debt-Service Ratio
-  // ============================================
+        coverageLimit:
+          affordability.coverageLimit,
+      })
+    );
 
-  results.push(
-    evaluateR09(
-      {
-        debtServiceRatio:
-          affordability.debtServiceRatio,
-      },
-      parameters
-    )
-  );
+    // ============================================
+    // R09 - Debt-Service Ratio
+    // ============================================
 
-  // ============================================
-  // R10 - Dependant Floor
-  // ============================================
+    results.push(
+      evaluateR09(
+        {
+          debtServiceRatio:
+            affordability.debtServiceRatio,
+        },
+        parameters
+      )
+    );
 
-  results.push(
-    evaluateR10({
-      disposableIncome:
-        affordability.disposableIncome,
+    // ============================================
+    // R10 - Dependant Floor
+    // ============================================
 
-      proposedInstalment:
-        affordability.proposedInstalment,
+    results.push(
+      evaluateR10({
+        disposableIncome:
+          affordability.disposableIncome,
 
-      livingAllowanceFloor:
-        affordability.livingAllowanceFloor,
-    })
-  );
+        proposedInstalment:
+          affordability.proposedInstalment,
+
+        livingAllowanceFloor:
+          affordability.livingAllowanceFloor,
+      })
+    );
+  }
   // ============================================
 // R11 - Evidence Completeness
 // ============================================
@@ -117,45 +122,48 @@ results.push(
 
     evidenceAccepted:
       input.evidenceAccepted,
+
+    incomeEvidenceRequired: incomeAssessed,
   })
 );
 
+if (incomeAssessed) {
+  // ============================================
+  // R12 - Income Variance
+  // ============================================
 
-// ============================================
-// R12 - Income Variance
-// ============================================
+  results.push(
+    evaluateR12(
+      {
+        declaredNetSalary:
+          input.declaredNetSalary,
 
-results.push(
-  evaluateR12(
-    {
-      declaredNetSalary:
-        input.declaredNetSalary,
+        extractedNetSalary:
+          input.extractedNetSalary,
+      },
+      parameters
+    )
+  );
 
-      extractedNetSalary:
-        input.extractedNetSalary,
-    },
-    parameters
-  )
-);
+  // ============================================
+  // R13 - Expenditure Plausibility
+  // ============================================
 
-// ============================================
-// R13 - Expenditure Plausibility
-// ============================================
+  results.push(
+    evaluateR13(
+      {
+        declaredIncome:
+          input.incomeA +
+          input.incomeB +
+          input.incomeC,
 
-results.push(
-  evaluateR13(
-    {
-      declaredIncome:
-        input.incomeA +
-        input.incomeB +
-        input.incomeC,
-
-      declaredExpenditure:
-        input.monthlyExpenditure,
-    },
-    parameters
-  )
-);
+        declaredExpenditure:
+          input.monthlyExpenditure,
+      },
+      parameters
+    )
+  );
+}
 
 // ============================================
 // R14 - Maturity Alignment
@@ -243,28 +251,34 @@ results.push(
 
     controlFlags,
 
-    calculatedValues: {
-      totalIncome:
-        affordability.totalIncome,
+    calculatedValues: incomeAssessed
+      ? {
+          totalIncome:
+            affordability.totalIncome,
 
-      disposableIncome:
-        affordability.disposableIncome,
+          disposableIncome:
+            affordability.disposableIncome,
 
-      existingLoanObligations:
-        affordability.existingLoanObligations,
+          existingLoanObligations:
+            affordability.existingLoanObligations,
 
-      proposedInstalment:
-        affordability.proposedInstalment,
+          proposedInstalment:
+            affordability.proposedInstalment,
 
-      debtServiceRatio:
-        affordability.debtServiceRatio,
+          debtServiceRatio:
+            affordability.debtServiceRatio,
 
-      coverageLimit:
-        affordability.coverageLimit,
+          coverageLimit:
+            affordability.coverageLimit,
 
-      livingAllowanceFloor:
-        affordability.livingAllowanceFloor,
-    },
+          livingAllowanceFloor:
+            affordability.livingAllowanceFloor,
+        }
+      : {
+          // No income collected: only the instalment is meaningful.
+          proposedInstalment:
+            affordability.proposedInstalment,
+        },
 
     rulesetVersion:
       parameters.version,

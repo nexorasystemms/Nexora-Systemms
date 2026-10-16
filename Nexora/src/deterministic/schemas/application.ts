@@ -29,6 +29,10 @@ export interface LoanApplicationInput {
   // Affordability
   // ============================================
 
+  // False for products that collect no income (no-payslip, tender): the income-based rules
+  // (R07-R10, R12, R13) are skipped and R11 does not demand income evidence. Defaults to true.
+  incomeAssessed?: boolean;
+
   incomeA: number;
   incomeB: number;
   incomeC: number;

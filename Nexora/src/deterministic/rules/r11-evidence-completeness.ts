@@ -6,12 +6,15 @@ export interface EvidenceCompletenessInput {
   employerConfirmationPresent: boolean;
   bankStatementPresent: boolean;
   evidenceAccepted: boolean;
+  /** Defaults to true. False for products that do not assess income. */
+  incomeEvidenceRequired?: boolean;
 }
 
 export function evaluateR11(
   input: EvidenceCompletenessInput
 ): RuleResult {
   const incomeEvidencePresent =
+    input.incomeEvidenceRequired === false ||
     input.payslipPresent ||
     input.employerConfirmationPresent;
 

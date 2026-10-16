@@ -15,11 +15,13 @@ export default function BorrowerPortalPage() {
   const [currentApp, setCurrentApp] = useState<any>(null);
   const [documents, setDocuments] = useState<any[]>([]);
   const [latestDecision, setLatestDecision] = useState<any>(null);
-  const [activeAgreement, setActiveAgreement] = useState<any>(null);
+  const [, setActiveAgreement] = useState<any>(null);
   const [activeLoan, setActiveLoan] = useState<any>(null);
   const [schedules, setSchedules] = useState<any[]>([]);
   const [repayments, setRepayments] = useState<any[]>([]);
   const [openArrears, setOpenArrears] = useState<any>(null);
+  // Loans from earlier applications, kept visible after the borrower applies again.
+  const [earlierLoans, setEarlierLoans] = useState<{ app: any; loan: any; schedules: any[]; repayments: any[] }[]>([]);
   const [loading, setLoading] = useState(true);
   const navigate = useNavigate();
 
@@ -52,6 +54,22 @@ export default function BorrowerPortalPage() {
 
             const currentApplication = (applicationsData || [])[0] || null;
             setCurrentApp(currentApplication);
+
+            const earlierFunded = (applicationsData || [])
+              .slice(1)
+              .filter((a: any) => ["disbursed", "performing", "in_arrears"].includes(a.status));
+            const earlier = await Promise.all(
+              earlierFunded.map(async (app: any) => {
+                const { data: loan } = await supabase.from("loans").select("*").eq("application_id", app.id).maybeSingle();
+                if (!loan) return null;
+                const [{ data: sched }, { data: reps }] = await Promise.all([
+                  supabase.from("schedules").select("*").eq("loan_id", loan.id).order("instalment_number", { ascending: true }),
+                  supabase.from("repayments").select("*").eq("loan_id", loan.id).order("paid_date", { ascending: false }),
+                ]);
+                return { app, loan, schedules: sched || [], repayments: reps || [] };
+              }),
+            );
+            setEarlierLoans(earlier.filter(Boolean) as any);
 
             if (currentApplication) {
               const [
@@ -163,7 +181,10 @@ export default function BorrowerPortalPage() {
           </p>
         </div>
         <div className="flex items-center gap-space-sm">
-          {["settled", "declined", "withdrawn"].includes(currentApp.status) && (
+          <Link to={tmuPortal.history} className="px-space-md py-1.5 rounded-lg border border-outline-variant text-[12px] font-semibold text-on-surface hover:bg-surface-container transition">
+            Loan history
+          </Link>
+          {["settled", "declined", "withdrawn", "disbursed", "performing"].includes(currentApp.status) && (
             <Link to={tmuPortal.apply} className="px-space-md py-1.5 rounded-lg bg-primary text-on-primary text-[12px] font-semibold shadow-sm hover:opacity-90 transition">
               + New Application
             </Link>
@@ -189,8 +210,8 @@ export default function BorrowerPortalPage() {
         <RepaymentScheduleCard loan={activeLoan} schedules={schedules} repayments={repayments} />
       )}
 
-      {(activeAgreement || ["approved", "agreement_generated", "agreement_accepted"].includes(currentApp.status)) && (
-        <AgreementCard applicationId={currentApp.id} status={currentApp.status} agreement={activeAgreement} />
+      {["approved", "approved_with_changes", "agreement_generated", "agreement_accepted", "disbursed", "performing", "in_arrears", "settled"].includes(currentApp.status) && (
+        <AgreementCard applicationId={currentApp.id} status={currentApp.status} />
       )}
 
       <BorrowerDocumentsCard
@@ -198,6 +219,16 @@ export default function BorrowerPortalPage() {
         documents={documents}
         canUpload={["draft", "submitted", "under_review", "awaiting_documents"].includes(currentApp.status)}
       />
+
+      {earlierLoans.map(({ app, loan, schedules: s, repayments: r }) => (
+        <div key={app.id} className="space-y-4 pt-2">
+          <h2 className="text-base font-bold text-on-surface">
+            Earlier loan <span className="font-mono text-[13px] text-on-surface-variant">{app.reference_number}</span>
+          </h2>
+          <RepaymentScheduleCard loan={loan} schedules={s} repayments={r} />
+          <AgreementCard applicationId={app.id} status={app.status} />
+        </div>
+      ))}
     </div>
   );
 }
