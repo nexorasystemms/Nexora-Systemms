@@ -47,3 +47,6 @@ next-env.d.ts
 
 nexora-server.log
 vite-server.log
+
+# local deploy bundles
+deploy/

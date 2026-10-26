@@ -20,6 +20,9 @@ jobs:
         env:
           VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
           VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
+          # Public address of the Nexora service. Without this the site would call localhost:4000.
+          # Override by adding a VITE_NEXORA_API_URL repository secret.
+          VITE_NEXORA_API_URL: ${{ secrets.VITE_NEXORA_API_URL || 'https://api.nexorasystems.solutions' }}
         run: |
           npm ci
           npm run build

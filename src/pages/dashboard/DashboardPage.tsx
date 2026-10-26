@@ -33,6 +33,7 @@ export default function DashboardPage() {
   const [loans,        setLoans]        = useState<any[]>([]);
   const [arrearsEvents, setArrearsEvents] = useState<any[]>([]);
   const [loading,      setLoading]      = useState(true);
+  const [loadError,    setLoadError]    = useState<string | null>(null);
   const navigate = useNavigate();
 
   useEffect(() => {
@@ -49,17 +50,34 @@ export default function DashboardPage() {
 
         const { data: appsData, error: appsError } = await supabase
           .from("applications")
-          .select("id, reference_number, amount_requested, term_months, product_type, next_pay_date, status, created_at, updated_at, created_by, applicants(full_name, id_type)")
-          .order("updated_at", { ascending: false })
+          // No embedded joins: they depend on foreign keys being known to the API, and one missing
+          // link used to blank the whole list. Names are looked up separately below.
+          .select("id, reference_number, amount_requested, term_months, product_type, next_pay_date, status, created_at, updated_at, created_by, applicant_id")
+          .order("created_at", { ascending: false })
           .limit(100);
-        if (appsError) console.error("Dashboard applications query failed:", appsError.message, appsError.details, appsError.hint);
-        let apps: any[] = appsData || [];
-        const creatorIds = [...new Set(apps.map((a) => a.created_by).filter(Boolean))];
-        if (creatorIds.length) {
-          const { data: creators } = await supabase.from("users").select("id, full_name").in("id", creatorIds);
-          const byId = new Map((creators || []).map((u: any) => [u.id, u]));
-          apps = apps.map((a) => ({ ...a, users: byId.get(a.created_by) ?? null }));
+        if (appsError) {
+          console.error("Dashboard applications query failed:", appsError.message, appsError.details, appsError.hint);
+          setLoadError(`Could not load applications: ${appsError.message}`);
         }
+        let apps: any[] = appsData || [];
+
+        const applicantIds = [...new Set(apps.map((a) => a.applicant_id).filter(Boolean))];
+        const creatorIds = [...new Set(apps.map((a) => a.created_by).filter(Boolean))];
+        const [{ data: applicants }, { data: creators }] = await Promise.all([
+          applicantIds.length
+            ? supabase.from("applicants").select("id, full_name, id_type").in("id", applicantIds)
+            : Promise.resolve({ data: [] as any[] }),
+          creatorIds.length
+            ? supabase.from("users").select("id, full_name").in("id", creatorIds)
+            : Promise.resolve({ data: [] as any[] }),
+        ]);
+        const applicantById = new Map((applicants || []).map((p: any) => [p.id, p]));
+        const creatorById = new Map((creators || []).map((u: any) => [u.id, u]));
+        apps = apps.map((a) => ({
+          ...a,
+          applicants: applicantById.get(a.applicant_id) ?? null,
+          users: creatorById.get(a.created_by) ?? null,
+        }));
         setApplications(apps);
 
         if (appsData?.length) {
@@ -79,6 +97,7 @@ export default function DashboardPage() {
         setArrearsEvents(arrearsData || []);
       } catch (err) {
         console.error("Dashboard load error:", err);
+        setLoadError(`Could not load the dashboard: ${err instanceof Error ? err.message : "unknown error"}`);
       } finally {
         setLoading(false);
       }
@@ -113,6 +132,12 @@ export default function DashboardPage() {
 
   return (
     <div className="space-y-space-lg">
+
+      {loadError && (
+        <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700">
+          {loadError} Tell your developer this message; the list below may be incomplete.
+        </div>
+      )}
 
       {/* ── Welcome banner ── */}
       <div className="w-full bg-surface-container-lowest rounded-xl p-space-lg shadow-sm flex flex-col lg:flex-row lg:items-center justify-between gap-4">

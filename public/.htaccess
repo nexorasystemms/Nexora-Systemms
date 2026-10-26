@@ -8,3 +8,6 @@
 </IfModule>
 
 DirectoryIndex index.html
+
+# Never serve Git folders or hidden files (a ".git" folder inside the web root would expose source code).
+RedirectMatch 404 /\.git

@@ -182,29 +182,16 @@ export async function signAgreement(applicationId: string, agreementId: string, 
     .from('documents').upload(path, signature, { contentType: 'image/png', upsert: false })
   if (uploadError) return { success: false, error: uploadError.message }
 
-  const { data: updated, error: updateError } = await supabase()
-    .from('agreements')
-    .update({
-      acceptance_method: 'device_signature',
-      acceptance_file_path: path,
-      acceptance_timestamp: new Date().toISOString(),
-      acceptance_document_hash: agreement.pdf_sha256_hash,
-    })
-    .eq('id', agreementId)
-    .select('id')
-  if (updateError || !updated?.length) {
+  // The database records the signature and moves the application on in one step, so a failure
+  // cannot leave it half-signed. (Borrowers cannot edit the agreements table directly.)
+  const { data: result, error: rpcError } = await supabase().rpc('accept_agreement', {
+    p_application_id: applicationId,
+    p_agreement_id: agreementId,
+    p_signature_path: path,
+  })
+  if (rpcError || !result?.success) {
     await supabase().storage.from('documents').remove([path])
-    return { success: false, error: updateError?.message || 'Could not record the signature.' }
-  }
-
-  const result = await updateApplicationStatus(applicationId, 'agreement_accepted', user.id)
-  if (!result.success) {
-    // Undo, so the borrower can try again instead of being stuck half-signed.
-    await supabase().from('agreements').update({
-      acceptance_method: null, acceptance_file_path: null, acceptance_timestamp: null, acceptance_document_hash: null,
-    }).eq('id', agreementId)
-    await supabase().storage.from('documents').remove([path])
-    return { success: false, error: result.message || result.error || 'Could not complete signing.' }
+    return { success: false, error: rpcError?.message || result?.error || 'Could not complete signing.' }
   }
   void notifyEvent(applicationId, 'agreement_signed')
   return { success: true, message: 'Agreement signed.' }
