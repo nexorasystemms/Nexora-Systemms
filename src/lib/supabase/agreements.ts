@@ -250,6 +250,9 @@ export async function sendFunds(input: {
 
   // The same person may approve and send funds. The loan record notes it for the audit trail.
   const sameUser = decision.decided_by === user.id
+  if (sameUser && !input.roleSwitchReason?.trim()) {
+    return { success: false, error: 'You approved this loan yourself. Enter a reason for sending the funds as well, then confirm again.' }
+  }
 
   let loanId: string | undefined = existingLoan?.id
   const createdHere = !loanId

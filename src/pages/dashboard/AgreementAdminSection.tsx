@@ -41,6 +41,7 @@ export default function AgreementAdminSection({
   const [showFunds, setShowFunds] = useState(false);
   const [method, setMethod] = useState("EFT");
   const [reference, setReference] = useState("");
+  const [roleSwitchReason, setRoleSwitchReason] = useState("");
   const padRef = useRef<SignaturePadHandle>(null);
   const [hasInk, setHasInk] = useState(false);
 
@@ -100,7 +101,7 @@ export default function AgreementAdminSection({
 
   async function submitFunds() {
     const ok = await run(() =>
-      sendFunds({ applicationId: app.id, method, reference }),
+      sendFunds({ applicationId: app.id, method, reference, roleSwitchReason }),
     );
     if (ok) setShowFunds(false);
   }
@@ -200,6 +201,10 @@ export default function AgreementAdminSection({
             <label className="text-[11px] uppercase tracking-wide text-green-900">
               Payment reference
               <input value={reference} onChange={(e) => setReference(e.target.value)} placeholder="Bank reference" className="mt-1 w-full px-3 py-2 rounded-lg border text-sm bg-white normal-case" />
+            </label>
+            <label className="text-[11px] uppercase tracking-wide text-green-900 sm:col-span-2">
+              Reason (only if you also approved this loan)
+              <input value={roleSwitchReason} onChange={(e) => setRoleSwitchReason(e.target.value)} placeholder="e.g. Single-person operation, no second officer available" className="mt-1 w-full px-3 py-2 rounded-lg border text-sm bg-white normal-case" />
             </label>
           </div>
           <div className="flex gap-2">
